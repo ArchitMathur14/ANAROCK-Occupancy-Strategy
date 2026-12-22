@@ -30,6 +30,13 @@ class Inputs:
     managed_fees:float=0
     managed_exit:float=0
     deposit_recovery:float=1
+    # GST rate zero disables the GST overlay; rates/prices are assumed GST-exclusive.
+    gst_rate:float=0
+    gst_fitout_recovery:float=0
+    gst_recurring_recovery:float=0
+    gst_opex_taxable_share:float=1
+    lease_transaction_charges:float=0
+    managed_transaction_charges:float=0
 def run(x):
     area=x.seats*x.area_per_seat
     n=12*x.years
@@ -39,40 +46,54 @@ def run(x):
     initial={"Purchase":asset*(1+x.purchase_acquisition)+area*x.purchase_fitout+x.purchase_fees,
              "Traditional lease":area*x.lease_fitout+ld+x.lease_fees,
              "Managed workspace":x.seats*x.managed_setup+md+x.managed_fees}
+    initial["Traditional lease"]+=x.lease_transaction_charges
+    initial["Managed workspace"]+=x.managed_transaction_charges
+    fitout={"Purchase":area*x.purchase_fitout,"Traditional lease":area*x.lease_fitout,"Managed workspace":x.seats*x.managed_setup}
     rows=[]
     for name, upfront in initial.items():
-        rows.append(dict(option=name,month=0,upfront=upfront,recurring=0,exit_cost=0,recovery=0,net=upfront,pv=upfront))
+        gst=fitout[name]*x.gst_rate
+        credit=gst*x.gst_fitout_recovery
+        rows.append(dict(option=name,month=0,upfront=upfront+gst,recurring=0,exit_cost=0,recovery=0,gst_paid=gst,gst_credit=credit,net=upfront+gst-credit,pv=upfront+gst-credit,pre_gst_pv=upfront))
         for m in range(1,n+1):
             year=(m-1)//12
             inf=(1+x.inflation)**year
             exit_cost=recovery=0
             if name=="Purchase":
                 recurring=area*x.purchase_opex*inf
+                taxable=recurring*x.gst_opex_taxable_share
                 if m==n:
                     sale=asset*(1+x.appreciation)**x.years
                     exit_cost=sale*x.selling_cost
                     recovery=sale
             elif name=="Traditional lease":
-                recurring=area*x.lease_opex*inf
-                if m>x.rent_free:
-                    recurring+=area*x.rent*(1+x.rental_escalation)**year
+                running=area*x.lease_opex*inf
+                rent=area*x.rent*(1+x.rental_escalation)**year if m>x.rent_free else 0
+                recurring=running+rent
+                taxable=running*x.gst_opex_taxable_share+rent
                 if m==n:
                     exit_cost=x.lease_exit
                     recovery=ld*x.deposit_recovery
             else:
-                recurring=x.seats*(x.managed_seat*(1+x.managed_escalation)**year+x.managed_extra*inf)
+                fee=x.seats*x.managed_seat*(1+x.managed_escalation)**year
+                extra=x.seats*x.managed_extra*inf
+                recurring=fee+extra
+                taxable=fee+extra*x.gst_opex_taxable_share
                 if m==n:
                     exit_cost=x.managed_exit
                     recovery=md*x.deposit_recovery
-            net=recurring+exit_cost-recovery
-            rows.append(dict(option=name,month=m,upfront=0,recurring=recurring,exit_cost=exit_cost,recovery=recovery,net=net,pv=net/(1+x.discount)**(m/12)))
+            gst=taxable*x.gst_rate
+            credit=gst*x.gst_recurring_recovery
+            before=recurring+exit_cost-recovery
+            net=before+gst-credit
+            df=(1+x.discount)**(m/12)
+            rows.append(dict(option=name,month=m,upfront=0,recurring=recurring+gst,exit_cost=exit_cost,recovery=recovery,gst_paid=gst,gst_credit=credit,net=net,pv=net/df,pre_gst_pv=before/df))
     annuity=sum((1+x.discount)**(-m/12) for m in range(1,n+1))
     stats=[]
     for name in initial:
         rr=[r for r in rows if r["option"]==name]
         npc=sum(r["pv"] for r in rr)
-        stats.append(dict(option=name,upfront=initial[name],year1_recurring=sum(r["recurring"] for r in rr[1:13]),
+        stats.append(dict(option=name,upfront=rr[0]["upfront"],year1_recurring=sum(r["recurring"] for r in rr[1:13]),
                           gross_outflow=sum(r["upfront"]+r["recurring"]+r["exit_cost"] for r in rr),
                           recovery=sum(r["recovery"] for r in rr),net_cost=sum(r["net"] for r in rr),
-                          npc=npc,equivalent_monthly_per_seat=npc/annuity/x.seats))
+                          gst_paid=sum(r["gst_paid"] for r in rr),gst_credit=sum(r["gst_credit"] for r in rr),pre_gst_npc=sum(r["pre_gst_pv"] for r in rr),npc=npc,equivalent_monthly_per_seat=npc/annuity/x.seats))
     return rows,stats

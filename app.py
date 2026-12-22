@@ -89,20 +89,39 @@ with st.expander("Advanced assumptions (editable; illustrative defaults)",expand
         mf=n("Managed other / advisory fees (₹)",0,10000.)
         mex=n("Managed exit costs (₹)",0,10000.)
         mt=n("Managed readiness (months)",3,1.)
-x=Inputs(seats=seats,area_per_seat=area,years=years,discount=dc,inflation=inf,purchase_price=purchase,purchase_acquisition=acq,purchase_fitout=pf,purchase_opex=po,appreciation=app,selling_cost=sell,purchase_fees=pfees,rent=rent,rental_escalation=re,lease_fitout=lf,lease_opex=lo,lease_deposit=ld,rent_free=free,lease_fees=lfees,lease_exit=lexit,managed_seat=mr,managed_escalation=me,managed_deposit=md,managed_setup=ms,managed_extra=mx,managed_fees=mf,managed_exit=mex,deposit_recovery=refund)
+with st.expander("Taxation and transaction charges",expanded=True):
+    st.caption("Illustrative GST overlay, before corporate income tax. Enter GST-exclusive prices. Credits are assumed usable in the same month; initial cash is gross before credits.")
+    enabled=st.checkbox("Include GST in financial comparison",value=True)
+    a,b,c=st.columns(3)
+    with a:gst=percent("GST rate (%)",18.,key="gst_rate")
+    with b:fitcredit=percent("Fit-out/setup GST recoverable (%)",0.,key="gst_fitcredit",help="Eligibility depends on asset type and the client's tax position; immovable-property construction credits may be restricted.")
+    with c:recredit=percent("Recurring GST recoverable (%)",0.,key="gst_recredit",help="Conservative zero-credit scenario until ABC confirms eligibility. Test 100% if appropriate.")
+    a,b,c=st.columns(3)
+    with a:taxshare=percent("Operating/extras subject to GST (%)",100.,key="gst_opex",help="Illustrative taxable share; electricity and other items may be treated differently.")
+    with b:lstamp=n("Lease stamp/registration (₹)",0,10000.,help="Enter separately from other lease fees.")
+    with c:mstamp=n("Managed agreement charges (₹)",0,10000.,help="Enter applicable transaction charges, separate from other fees.")
+    st.caption("Purchase stamp duty/registration is already included in Acquisition charges above. No GST on the completed property price or genuinely refundable deposits. Other fees/exit costs are entered inclusive of any applicable taxes. GST rates and credit eligibility must be verified.")
+    st.markdown("[CBIC GST rate schedule](https://cbic-gst.gov.in/hindi/gst-goods-services-rates.html) · [CGST Act](https://cbic-gst.gov.in/pdf/CGST-Act-Updated-31082021.pdf)")
+x=Inputs(seats=seats,area_per_seat=area,years=years,discount=dc,inflation=inf,purchase_price=purchase,purchase_acquisition=acq,purchase_fitout=pf,purchase_opex=po,appreciation=app,selling_cost=sell,purchase_fees=pfees,rent=rent,rental_escalation=re,lease_fitout=lf,lease_opex=lo,lease_deposit=ld,rent_free=free,lease_fees=lfees,lease_exit=lexit,managed_seat=mr,managed_escalation=me,managed_deposit=md,managed_setup=ms,managed_extra=mx,managed_fees=mf,managed_exit=mex,deposit_recovery=refund,gst_rate=gst if enabled else 0,gst_fitout_recovery=fitcredit,gst_recurring_recovery=recredit,gst_opex_taxable_share=taxshare,lease_transaction_charges=lstamp,managed_transaction_charges=mstamp)
 readiness=dict(zip(OPTIONS,(pt,lt,mt)))
 rows,stats,winners=screened(x,cap,deadline,readiness)
 summary=pd.DataFrame(stats).set_index("option")
 st.subheader("2. Financial comparison")
+st.caption("GST-inclusive cash payments and NPC after assumed GST credits; corporate income tax not modelled." if enabled and gst>0 else "GST excluded; transaction charges remain included.")
 cols=st.columns(3)
 for col,(name,row) in zip(cols,summary.iterrows()):
     col.metric(name,f"₹{row.npc/CR:,.2f} Cr",help="Total net occupancy cost in today's money, after estimated sale/refund.")
     col.caption(f"Initial cash: ₹{row.upfront/CR:,.2f} Cr")
-metrics={"upfront":"Initial cash","year1_recurring":"Year 1 running costs","gross_outflow":"Gross cash payments","recovery":"Expected exit proceeds/refund","net_cost":f"{years}-year net expenditure","npc":f"{years}-year net present cost"}
+metrics={"upfront":"Initial cash","year1_recurring":"Year 1 running costs","gross_outflow":"Gross cash payments","recovery":"Expected exit proceeds/refund","gst_paid":"GST paid (included in gross)","gst_credit":"GST credit recovered","net_cost":f"{years}-year net expenditure","npc":f"{years}-year net present cost"}
 display=(summary[list(metrics)]/CR).rename(columns=metrics)
 st.dataframe(display.T.style.format("{:,.2f}"),use_container_width=True)
-st.caption("Amounts in ₹ crore. Net expenditure subtracts exit proceeds/refund; net present cost also discounts future cash flows.")
+st.caption("Amounts in ₹ crore. Net expenditure subtracts exit proceeds/refund and assumed GST credits; net present cost discounts net cash flows. Initial cash and Year 1 running costs include gross GST.")
 st.bar_chart(display[["Initial cash",f"{years}-year net present cost"]])
+taxview=summary[["pre_gst_npc","npc"]]/CR
+taxview.columns=["NPC before GST (₹ Cr)","NPC after GST and credits (₹ Cr)"]
+st.markdown("**GST impact on net present cost**")
+st.dataframe(taxview.T.style.format("{:,.2f}"),use_container_width=True)
+st.caption("Both scenarios include selected transaction charges; no corporate income-tax shield or exit income tax is modelled.")
 st.subheader("3. Recommendation")
 message=decision_text(winners,cap,deadline)
 if not winners:st.warning(message)
@@ -136,7 +155,7 @@ with a:
     st.download_button("Download Excel (.xlsx)",data=excel_report(*args),file_name="ABC_Occupancy_Business_Case.xlsx",mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",type="primary")
 with b:
     st.markdown("**Executive presentation**")
-    st.caption("Seven editable slides with the selected scenario, financial comparison, strategic trade-offs and conditional recommendation.")
+    st.caption("Eight editable slides with the selected scenario, financial comparison, strategic trade-offs and conditional recommendation.")
     st.download_button("Download PowerPoint (.pptx)",data=ppt_report(*args),file_name="ABC_Occupancy_Business_Case.pptx",mime="application/vnd.openxmlformats-officedocument.presentationml.presentation",type="primary")
 with st.expander("Financial terms and model limitations"):
     st.markdown("**Initial cash:** upfront investment and deposits. **Running costs:** recurring rent, fees, maintenance and utilities. **Fit-out:** furnishing and preparing space. **Escalation:** increase in rates over time. **Net present cost:** future net cash outflows expressed in today's money.")

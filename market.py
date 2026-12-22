@@ -26,7 +26,7 @@ MANAGED_RANGES = {
 SOURCES = {
     "ANAROCK & FICCI, Workplaces 2025 (seven major office regions)": "https://websitemedia.anarock.com/media/Anarock_FICCI_Workplaces_2025_bf6a75974c.pdf#page=8",
     "JLL, India Office Market, Q3 2026, average rent (Sep 2026)": "https://www.bagmanereit.com/media/filer_public/7f/83/7f839647-2872-416f-88d4-0520dc703daf/bagmane_reit_-_industry_report.pdf#page=27",
-    "JLL research, December 2025 capital values, Bagmane REIT offer document p.125": "https://www.bagmanereit.com/media/investor_reports/Offer_Document.pdf#page=125",
+    "JLL research, December 2025 capital values, Bagmane REIT final offer document p.193": "https://www.bagmanereit.com/media/investor_reports/Final_Offer_Document.pdf#page=193",
     "RBI year-end USD/INR 89.92, Ministry of Finance Lok Sabha response, 16 Mar 2026": "https://sansad.in/getFile/lsapps/loksabhaquestions/annex/187/AU3789_jfVKF5.pdf",
     "Knight Frank, Flexing the Future (2024), Grade A premium managed occupancy cost, press release p.3": "https://www.aprea.asia/images/Files/Strong_Demand_keep_Occupancy_in_Flex_Spaces_over_80_across_markets-_Knight_Frank_India_Report.pdf#page=3",
     "Table Space, citing CBRE Q1 2026: Gurugram/Delhi/Noida rents and 65 sf/seat example": "https://tablespace.com/media/serviced-office-space-in-india-what-it-includes-and-what-it-costs",
