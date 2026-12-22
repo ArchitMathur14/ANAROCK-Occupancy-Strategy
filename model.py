@@ -5,7 +5,7 @@ class Inputs:
     seats:int=1000
     area_per_seat:float=65
     years:int=5
-    discount:float=.10
+    discount:float=0
     inflation:float=.05
     purchase_price:float=12049
     purchase_acquisition:float=.07
@@ -92,8 +92,11 @@ def run(x):
     for name in initial:
         rr=[r for r in rows if r["option"]==name]
         npc=sum(r["pv"] for r in rr)
+        net=sum(r["net"] for r in rr)
+        gst_paid=sum(r["gst_paid"] for r in rr)
+        gst_credit=sum(r["gst_credit"] for r in rr)
         stats.append(dict(option=name,upfront=rr[0]["upfront"],year1_recurring=sum(r["recurring"] for r in rr[1:13]),
                           gross_outflow=sum(r["upfront"]+r["recurring"]+r["exit_cost"] for r in rr),
-                          recovery=sum(r["recovery"] for r in rr),net_cost=sum(r["net"] for r in rr),
+                          recovery=sum(r["recovery"] for r in rr),net_cost=net,net_gst_cost=gst_paid-gst_credit,net_before_gst=net-gst_paid+gst_credit,average_monthly_per_seat=net/(n*x.seats),
                           gst_paid=sum(r["gst_paid"] for r in rr),gst_credit=sum(r["gst_credit"] for r in rr),pre_gst_npc=sum(r["pre_gst_pv"] for r in rr),npc=npc,equivalent_monthly_per_seat=npc/annuity/x.seats))
     return rows,stats

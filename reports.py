@@ -18,7 +18,7 @@ CR=10_000_000
 OPTIONS=("Purchase","Traditional lease","Managed workspace")
 TABS=("Buy","Lease","Managed")
 NAVY="#233B50"; BLUE="#336B87"; PALE="#E8F0F4"; GOLD="#FFF2CC"; GRAY="#637582"
-SCOPE="Illustrative, unlevered, pre-income-tax cash flows. Property is sold at the selected horizon; deposits are recovered at the selected rate. GST on fit-out/setup and taxable recurring expenses only, with same-month assumed credit; completed property and refundable deposits excluded. Fees and exit costs entered tax-inclusive. No financing, corporate/exit income tax, replacement fit-out, renewal or pre-occupancy costs. Confirm actual tax eligibility, terms and equivalent area definitions."
+SCOPE="Illustrative, unlevered, pre-income-tax nominal cash flows; no time-value-of-money adjustment. Property is sold at the selected horizon; deposits are recovered at the selected rate. GST on fit-out/setup and taxable recurring expenses only, with same-month assumed credit; completed property and refundable deposits excluded. Fees and exit costs entered tax-inclusive. No financing, corporate/exit income tax, replacement fit-out, renewal or pre-occupancy costs. Confirm actual tax eligibility, terms and equivalent area definitions."
 
 def screened(x,budget,deadline,readiness):
     rows,stats=run(x)
@@ -26,8 +26,8 @@ def screened(x,budget,deadline,readiness):
         a["budget_ok"]=budget==0 or a["upfront"]<=budget*CR
         a["deadline_ok"]=deadline==0 or readiness[a["option"]]<=deadline
     eligible=[a for a in stats if a["budget_ok"] and a["deadline_ok"]]
-    best=min((a["npc"] for a in eligible),default=None)
-    winners=[a["option"] for a in eligible if math.isclose(a["npc"],best,rel_tol=0,abs_tol=.01)] if best is not None else []
+    best=min((a["net_cost"] for a in eligible),default=None)
+    winners=[a["option"] for a in eligible if math.isclose(a["net_cost"],best,rel_tol=0,abs_tol=.01)] if best is not None else []
     return rows,stats,winners
 
 def decision_text(winners,budget,deadline):
@@ -48,7 +48,6 @@ def assumptions(x,client,city,micro,budget,deadline,readiness):
       ("years","Occupancy horizon (years)",x.years,"Illustrative; 1–20 years"),
       ("budget","Upfront cash limit (₹ crore)",budget,"0 = unspecified; illustrative if entered"),
       ("deadline","Occupancy deadline (months)",deadline,"0 = unspecified"),
-      ("discount","Annual discount rate",x.discount,"Illustrative effective annual opportunity cost"),
       ("inflation","Annual operating cost increase",x.inflation,"Illustrative"),
       ("purchase_price","Purchase price (₹/sq ft)",x.purchase_price,f"Used rate. Benchmark ₹{p:,.0f}; JLL Dec 2025 USD converted at RBI 89.92. {cap_scope}"),
       ("purchase_acquisition","Purchase acquisition charges (% of price)",x.purchase_acquisition,"Includes stamp duty/registration; illustrative, do not add again"),
@@ -84,7 +83,7 @@ def assumptions(x,client,city,micro,budget,deadline,readiness):
       ("managed_transaction_charges","Managed agreement charges (₹)",x.managed_transaction_charges,"Enter applicable transaction charges, separate from other fees"),
     ]
 
-PCTS={"discount","inflation","purchase_acquisition","appreciation","selling_cost","rental_escalation","managed_escalation","deposit_recovery","gst_rate","gst_fitout_recovery","gst_recurring_recovery","gst_opex_taxable_share"}
+PCTS={"inflation","purchase_acquisition","appreciation","selling_cost","rental_escalation","managed_escalation","deposit_recovery","gst_rate","gst_fitout_recovery","gst_recurring_recovery","gst_opex_taxable_share"}
 def excel_report(x,client,city,micro,budget,deadline,readiness):
     rows,stats,winners=screened(x,budget,deadline,readiness)
     by_name={r["option"]:r for r in stats}
@@ -124,7 +123,7 @@ def excel_report(x,client,city,micro,budget,deadline,readiness):
         a.write(i,1,label,plain);a.write(i,2,val,pct if key in PCTS else inp if isinstance(val,(int,float)) else plain if key=="city" else input_text)
         a.write(i,3,basis,note);a.set_row(i,28 if len(basis)>90 else 20)
     # Protect against impossible changes, preserve zero for unspecified optional inputs.
-    for key,lo,hi in [("seats",1,100000),("area_per_seat",20,300),("years",1,20),("deposit_recovery",0,1),("discount",0,.30),("appreciation",-.30,1),("rent_free",0,240),("selling_cost",0,1),("purchase_acquisition",0,1),("gst_rate",0,1),("gst_fitout_recovery",0,1),("gst_recurring_recovery",0,1),("gst_opex_taxable_share",0,1),("lease_transaction_charges",0,1e12),("managed_transaction_charges",0,1e12)]:
+    for key,lo,hi in [("seats",1,100000),("area_per_seat",20,300),("years",1,20),("deposit_recovery",0,1),("appreciation",-.30,1),("rent_free",0,240),("selling_cost",0,1),("purchase_acquisition",0,1),("gst_rate",0,1),("gst_fitout_recovery",0,1),("gst_recurring_recovery",0,1),("gst_opex_taxable_share",0,1),("lease_transaction_charges",0,1e12),("managed_transaction_charges",0,1e12)]:
         rr=ar[key]-1
         a.data_validation(rr,2,rr,2,{"validate":"integer" if key in ("seats","years","rent_free") else "decimal","criteria":"between","minimum":lo,"maximum":hi})
     sources={**SOURCES,**TAX_SOURCES}
@@ -143,7 +142,7 @@ def excel_report(x,client,city,micro,budget,deadline,readiness):
         setup(ws,f"{name}: financial model (₹ unless noted)",16)
         ws.set_column("B:B",34); ws.set_column("C:M",17);ws.set_column("N:N",14);ws.set_column("O:Q",19)
         v=by_name[name]
-        for i,label in enumerate(["Metric (₹ crore unless noted)","Upfront cash","Year 1 running cost","Total gross cash outflow","Expected exit recovery","Net nominal expenditure","Net present cost","Equivalent monthly cost (₹/seat)"],4):
+        for i,label in enumerate(["Metric (₹ crore unless noted)","Upfront cash","Year 1 running cost","Total gross cash outflow","Expected exit recovery","Net nominal expenditure","Unrecovered GST (included in net)","Average monthly cost (₹/seat)"],4):
             ws.write(i,1,label,header if i==4 else plain)
         start=first+1;end=last+1; up=f"SUM(C{start}:G{start})+O{start}"; year1=f"SUM(H{start+1}:I{start+12})+SUM(O{start+1}:O{start+12})"
         for i,(f,cache) in enumerate([
@@ -152,15 +151,15 @@ def excel_report(x,client,city,micro,budget,deadline,readiness):
             (f"=(SUM(C{start}:J{end})+SUM(O{start}:O{end}))/10000000",v["gross_outflow"]/CR),
             (f"=SUM(K{start}:K{end})/10000000",v["recovery"]/CR),
             (f"=SUM(L{start}:L{end})/10000000",v["net_cost"]/CR),
-            (f"=SUM(M{start}:M{end})/10000000",v["npc"]/CR),
-            (f"=ROUND(SUM(M{start}:M{end})/SUM(N{start}:N{end})/{A('seats')},2)",round(v["equivalent_monthly_per_seat"],2))
-        ],5):ws.write_formula(i,2,f,total if i in [9,10] else num,cache)
+            (f"=SUM(N{start}:N{end})/10000000",v["net_gst_cost"]/CR),
+            (f"=ROUND(SUM(L{start}:L{end})/({A('years')}*12*{A('seats')}),2)",round(v["average_monthly_per_seat"],2))
+        ],5):ws.write_formula(i,2,f,total if i==9 else num,cache)
         ws.merge_range("E5:G5","GST impact (₹ crore)",header)
-        for row,label,formula,cache in [(5,"Gross GST paid",f"=SUM(O{start}:O{end})/10000000",v["gst_paid"]/CR),(6,"GST credit recovered",f"=SUM(P{start}:P{end})/10000000",v["gst_credit"]/CR),(7,"NPC before GST",f"=SUM(Q{start}:Q{end})/10000000",v["pre_gst_npc"]/CR),(8,"NPC after GST and credit","=C11",v["npc"]/CR)]:
+        for row,label,formula,cache in [(5,"Gross GST paid",f"=SUM(O{start}:O{end})/10000000",v["gst_paid"]/CR),(6,"GST credit recovered",f"=SUM(P{start}:P{end})/10000000",v["gst_credit"]/CR),(7,"Net cost before GST",f"=SUM(Q{start}:Q{end})/10000000",v["net_before_gst"]/CR),(8,"Net cost after GST and credit","=C10",v["net_cost"]/CR)]:
             ws.merge_range(row,4,row,5,label,plain);ws.write_formula(row,6,formula,num,cache)
         ws.write(13,1,"Gross upfront, running costs and payments include GST; net subtracts exit recovery and credits.",subtitle)
         ws.write(14,1,"Month 0 = initial cash. Months beyond selected horizon = zero.",subtitle)
-        ws.write_row(15,1,["Month","Property purchase","Acquisition / transaction","Fit-out / setup","Deposit","Other upfront fees","Rent / seat fee","Operating / extras","Exit costs","Recovery","Net outflow","Present value","Discount factor","GST paid","GST credit","PV before GST"],header);ws.set_row(15,30)
+        ws.write_row(15,1,["Month","Property purchase","Acquisition / transaction","Fit-out / setup","Deposit","Other upfront fees","Rent / seat fee","Operating / extras","Exit costs","Recovery","Net outflow","Gross cash payment","Unrecovered GST","GST paid","GST credit","Net cost before GST"],header);ws.set_row(15,30)
         for m in range(241):
             row=first+m; er=row+1; ws.write_number(row,1,m,integer)
             active=0<m<=n; annual=(m-1)//12 if m else 0; zero=0
@@ -210,10 +209,10 @@ def excel_report(x,client,city,micro,budget,deadline,readiness):
             assert math.isclose(sum(a0[:8])-a0[8]+gst-credit,cf["net"],abs_tol=.01), (name,m)
             ws.write_formula(row,14,f"=(E{er}+H{er}+I{er}*{A('gst_opex_taxable_share')})*{A('gst_rate')}",num,gst)
             ws.write_formula(row,15,f"=O{er}*IF(B{er}=0,{A('gst_fitout_recovery')},{A('gst_recurring_recovery')})",num,credit)
-            ws.write_formula(row,16,f"=(SUM(C{er}:J{er})-K{er})/(1+{A('discount')})^(B{er}/12)",num,cf["pre_gst_pv"])
+            ws.write_formula(row,16,f"=SUM(C{er}:J{er})-K{er}",num,sum(a0[:8])-a0[8])
             ws.write_formula(row,11,f"=SUM(C{er}:J{er})+O{er}-K{er}-P{er}",num,cf["net"])
-            ws.write_formula(row,12,f"=L{er}/(1+{A('discount')})^(B{er}/12)",num,cf["pv"])
-            ws.write_formula(row,13,f"=IF({gate},(1+{A('discount')})^(-B{er}/12),0)",num,(1+x.discount)**(-m/12) if active else 0)
+            ws.write_formula(row,12,f"=SUM(C{er}:J{er})+O{er}",num,sum(a0[:8])+gst)
+            ws.write_formula(row,13,f"=O{er}-P{er}",num,gst-credit)
         ws.freeze_panes(first,2)
         ws.autofilter(15,1,last,16)
     setup(s,f"{client}: occupancy decision comparison",4)
@@ -223,38 +222,38 @@ def excel_report(x,client,city,micro,budget,deadline,readiness):
     s.write(6,1,"Required seats",plain);s.write_formula(6,2,f"={A('seats')}",integer,x.seats)
     s.write(7,1,"Estimated chargeable area (sq ft)",plain);s.write_formula(7,2,f"={A('seats')}*{A('area_per_seat')}",integer,area)
     s.write_row(8,1,["Metric (₹ crore unless noted)",*OPTIONS],header);s.set_row(8,30)
-    labels=["Upfront cash","Year 1 running cost","Total gross cash outflow","Expected exit recovery","Net nominal expenditure","Net present cost","Equivalent monthly cost (₹/seat)"]
-    keys=["upfront","year1_recurring","gross_outflow","recovery","net_cost","npc","equivalent_monthly_per_seat"]
+    labels=["Upfront cash","Year 1 running cost","Total gross cash outflow","Expected exit recovery","Net nominal expenditure","Unrecovered GST (included in net)","Average monthly cost (₹/seat)"]
+    keys=["upfront","year1_recurring","gross_outflow","recovery","net_cost","net_gst_cost","average_monthly_per_seat"]
     for i,(label,key) in enumerate(zip(labels,keys),9):
         s.write(i,1,label,plain)
         for j,(tab,name) in enumerate(zip(TABS,OPTIONS),2):
-            cache=by_name[name][key] if key=="equivalent_monthly_per_seat" else by_name[name][key]/CR
-            s.write_formula(i,j,f"='{tab}'!C{i-3}",total if key=="npc" else num,round(cache,2) if key=="equivalent_monthly_per_seat" else cache)
+            cache=by_name[name][key] if key=="average_monthly_per_seat" else by_name[name][key]/CR
+            s.write_formula(i,j,f"='{tab}'!C{i-3}",total if key=="net_cost" else num,round(cache,2) if key=="average_monthly_per_seat" else cache)
     s.write(16,1,"GST credits (subtracted in net costs)",plain)
     for j,(tab,name) in enumerate(zip(TABS,OPTIONS),2):s.write_formula(16,j,f"='{tab}'!G7",num,by_name[name]["gst_credit"]/CR)
-    for i,label in enumerate(["Readiness estimate (months)","Upfront budget screen","Deadline screen","Eligible net present cost"],17):s.write(i,1,label,plain)
+    for i,label in enumerate(["Readiness estimate (months)","Upfront budget screen","Deadline screen","Eligible net occupancy cost"],17):s.write(i,1,label,plain)
     for j,name in enumerate(OPTIONS,2):
         col=chr(65+j);v=by_name[name];budget_ok=v["budget_ok"];deadline_ok=v["deadline_ok"]
         s.write_formula(17,j,f"={A(['ready_buy','ready_lease','ready_flex'][j-2])}",integer,readiness[name])
         s.write_formula(18,j,f'=IF({A("budget")}=0,"Unspecified",IF({col}10<={A("budget")},"Pass","Exceeds limit"))',status,"Unspecified" if not budget else "Pass" if budget_ok else "Exceeds limit")
         s.write_formula(19,j,f'=IF({A("deadline")}=0,"Unspecified",IF({col}18<={A("deadline")},"Pass","Exceeds limit"))',status,"Unspecified" if not deadline else "Pass" if deadline_ok else "Exceeds limit")
-        s.write_formula(20,j,f'=IF(AND({col}19<>"Exceeds limit",{col}20<>"Exceeds limit"),{col}15,"")',num,v["npc"]/CR if budget_ok and deadline_ok else "")
+        s.write_formula(20,j,f'=IF(AND({col}19<>"Exceeds limit",{col}20<>"Exceeds limit"),{col}14,"")',num,v["net_cost"]/CR if budget_ok and deadline_ok else "")
     s.write(22,1,"Financial preference (conditional)",bar)
     s.merge_range(23,1,24,4,"",fmt(bold=True,bg_color=PALE,text_wrap=True))
     dec_fmt=fmt(bold=True,bg_color=PALE,text_wrap=True)
     dec='=IF(COUNT(C21:E21)=0,"None meets entered limits",IF(COUNTIFS(C21:E21,">="&MIN(C21:E21),C21:E21,"<="&(MIN(C21:E21)+0.000000001),C21:E21,"<>")>1,"Tie: review equally priced options",INDEX(C9:E9,1,MATCH(MIN(C21:E21),C21:E21,0))))'
     s.write_formula(23,1,dec,dec_fmt,"None meets entered limits" if not winners else "Tie: review equally priced options" if len(winners)>1 else winners[0])
-    s.merge_range(26,1,27,4,"Lowest discounted cost among options passing entered limits. Unspecified limits do not exclude an option. Confirm capital, timetable, market quotes and contract terms before deciding.",note)
+    s.merge_range(26,1,27,4,"Lowest nominal net cost among options passing entered limits. Unspecified limits do not exclude an option. Confirm capital, timetable, market quotes and contract terms before deciding.",note)
     s.merge_range(29,1,33,4,SCOPE,note)
     s.write_row(35,1,["GST comparison (₹ crore)",*OPTIONS],header);s.set_row(35,30)
-    for i,(label,key,ref) in enumerate([("NPC before GST","pre_gst_npc","G8"),("Gross GST paid","gst_paid","G6"),("GST credits recovered","gst_credit","G7"),("NPC after GST and credits","npc","G9")],36):
+    for i,(label,key,ref) in enumerate([("Net cost before GST","net_before_gst","G8"),("Gross GST paid","gst_paid","G6"),("GST credits recovered","gst_credit","G7"),("Net cost after GST and credits","net_cost","G9")],36):
         s.write(i,1,label,plain)
-        for j,(tab,name) in enumerate(zip(TABS,OPTIONS),2):s.write_formula(i,j,f"='{tab}'!{ref}",total if key=="npc" else num,by_name[name][key]/CR)
+        for j,(tab,name) in enumerate(zip(TABS,OPTIONS),2):s.write_formula(i,j,f"='{tab}'!{ref}",total if key=="net_cost" else num,by_name[name][key]/CR)
     s.conditional_format("C19:E20",{"type":"text","criteria":"containing","value":"Exceeds limit","format":fmt(bg_color="#FCE4D6",font_color="#9C0006")})
     chart=w.add_chart({"type":"column"})
-    for r,color in [(9,NAVY),(14,BLUE)]:
+    for r,color in [(9,NAVY),(13,BLUE)]:
         chart.add_series({"name":["Comparison",r,1],"categories":["Comparison",8,2,8,4],"values":["Comparison",r,2,r,4],"fill":{"color":color},"border":{"none":True}})
-    chart.set_title({"name":"Upfront cash versus net present cost (₹ crore)"});chart.set_legend({"position":"bottom"})
+    chart.set_title({"name":"Upfront cash versus net occupancy cost (₹ crore)"});chart.set_legend({"position":"bottom"})
     chart.set_y_axis({"major_gridlines":{"visible":True,"line":{"color":"#E5E7EB"}}});chart.set_x_axis({"major_gridlines":{"visible":False}})
     chart.set_size({"width":720,"height":330});s.insert_chart("B42",chart)
     w.close();return buf.getvalue()
@@ -309,7 +308,7 @@ def ppt_report(x,client,city,micro,budget,deadline,readiness):
         ["Seats",f"{x.seats:,}","Monthly base rent",f"₹{x.rent:,.2f}/sq ft"],
         ["Chargeable area",f"{x.seats*x.area_per_seat:,.0f} sq ft","Managed fee",f"₹{x.managed_seat:,.0f}/seat/month"],
         ["Occupancy horizon",f"{x.years} years","Purchase / lease fit-out",f"₹{x.purchase_fitout:,.0f} / ₹{x.lease_fitout:,.0f} per sq ft"],
-        ["Upfront budget","Unspecified" if not budget else f"₹{budget:,.2f} Cr","Annual discount rate",f"{x.discount:.1%}"],
+        ["Upfront budget","Unspecified" if not budget else f"₹{budget:,.2f} Cr","Rent/fee escalation",f"{x.rental_escalation:.1%} / {x.managed_escalation:.1%}"],
         ["Occupancy deadline","Unspecified" if not deadline else f"{deadline} months","Inflation (running costs)",f"{x.inflation:.1%}"],
     ],widths=[2.55,3.25,3,3.3],size=16)
     txt="Managed fee is a derived 2024 occupancy benchmark unless overridden. "
@@ -329,29 +328,29 @@ def ppt_report(x,client,city,micro,budget,deadline,readiness):
     ],widths=[2.25,3.25,3.3,3.3],size=16)
     notes(s,["Assumed resale costs: {:.1%}. Deposit recovery: {:.1%}. Rent-free months: {}.".format(x.selling_cost,x.deposit_recovery,x.rent_free),"Advisory, setup, additional charges and exit expenses are documented on Excel Assumptions."])
     # 4. financial results
-    s=header(prs,f"{x.years}-year financial comparison","₹ crore; including selected GST and credits, before corporate income tax")
+    s=header(prs,f"{x.years}-year financial comparison","₹ crore except per-seat row; nominal cash flows, before corporate income tax")
     table(s,.60,1.75,12.1,4.35,["Measure",*OPTIONS],[
         ["Upfront cash",*[money(st[o]["upfront"]) for o in OPTIONS]],
         ["Year 1 running cost",*[money(st[o]["year1_recurring"]) for o in OPTIONS]],
         ["Gross cash outflow",*[money(st[o]["gross_outflow"]) for o in OPTIONS]],
         ["Exit proceeds / deposits",*[money(st[o]["recovery"]) for o in OPTIONS]],
         ["GST credits recovered",*[money(st[o]["gst_credit"]) for o in OPTIONS]],
-        ["Net expenditure",*[money(st[o]["net_cost"]) for o in OPTIONS]],
-        ["Net present cost",*[money(st[o]["npc"]) for o in OPTIONS]],
+        ["Net occupancy cost",*[money(st[o]["net_cost"]) for o in OPTIONS]],
+        ["Average monthly cost / seat",*[f"₹{st[o]['average_monthly_per_seat']:,.0f}" for o in OPTIONS]],
     ],widths=[3.4,2.85,2.85,3],size=16)
     textbox(s,.60,6.35,12,.48,"Gross cash includes GST paid; net costs subtract estimated exit proceeds and eligible GST credits.",14,GRAY)
     notes(s,["All results use the same monthly model as the workbook. GST credits reduce net cash flows; upfront budget screens use gross cash including GST. Purchase assumes a sale at the horizon; deposits are refundable at the selected percentage.","The ranking can change with market quotes, appreciation, contract terms and budget."])
     # 5. tax impact
     s=header(prs,"GST and transaction charges","₹ crore; before corporate income tax", "Sources: CBIC GST rate schedule, CGST Act; selected assumptions are illustrative.")
     table(s,.60,1.75,12.1,3.35,["Measure",*OPTIONS],[
-      ["NPC before GST",*[money(st[o]["pre_gst_npc"]) for o in OPTIONS]],
+      ["Net cost before GST",*[money(st[o]["net_before_gst"]) for o in OPTIONS]],
       ["GST paid (gross)",*[money(st[o]["gst_paid"]) for o in OPTIONS]],
       ["GST credits recovered",*[money(st[o]["gst_credit"]) for o in OPTIONS]],
-      ["NPC after GST and credit",*[money(st[o]["npc"]) for o in OPTIONS]],
+      ["Net cost after GST and credit",*[money(st[o]["net_cost"]) for o in OPTIONS]],
     ],widths=[3.4,2.85,2.85,3],size=17)
     textbox(s,.60,5.35,12,.48,f"GST: {x.gst_rate:.1%}  |  Fit-out credit: {x.gst_fitout_recovery:.1%}  |  Recurring credit: {x.gst_recurring_recovery:.1%}  |  Taxable operating share: {x.gst_opex_taxable_share:.1%}",15,bold=True)
     textbox(s,.60,5.92,12,.85,f"Purchase acquisition charges: {x.purchase_acquisition:.1%} (incl. stamp/registration). Lease transaction charges: {money(x.lease_transaction_charges)}; managed agreement charges: {money(x.managed_transaction_charges)}. Credits assumed used in the same month; confirm actual eligibility.",14,GRAY)
-    notes(s,[SCOPE,"NPC before GST still includes selected acquisition and transaction charges. Gross tax paid and credits are nominal amounts (not discounted). Verify GST-exclusive quotations and recoverability before making a decision."],list(TAX_SOURCES.values()))
+    notes(s,[SCOPE,"Net cost before GST still includes selected acquisition and transaction charges. All amounts are nominal; no adjustment for timing of payment. Verify GST-exclusive quotations and recoverability before making a decision."],list(TAX_SOURCES.values()))
     # 6. strategic
     s=header(prs,"Strategic trade-offs","Consider affordability, time to occupancy and flexibility separately from cost")
     def budget_status(o):return "Unspecified" if budget==0 else "Pass" if st[o]["budget_ok"] else "Exceeds budget"
@@ -366,12 +365,12 @@ def ppt_report(x,client,city,micro,budget,deadline,readiness):
     ],widths=[2.65,3.15,3.15,3.15],size=16)
     notes(s,["Readiness is illustrative, not an availability confirmation. Expansion and exit rights depend on the actual contract."])
     # 6. scenarios
-    s=header(prs,"Occupancy horizon sensitivity analysis","Net present cost (₹ crore), including selected GST and credit; exit at each horizon")
+    s=header(prs,"Occupancy horizon sensitivity analysis","Net occupancy cost (₹ crore), including GST and credits; exit at each horizon")
     horizons=sorted({3,5,10,x.years})
     vals={o:[] for o in OPTIONS}
     for y in horizons:
         _,tmp=run(replace(x,years=y,rent_free=min(x.rent_free,12*y)))
-        for a in tmp:vals[a["option"]].append(a["npc"]/CR)
+        for a in tmp:vals[a["option"]].append(a["net_cost"]/CR)
     data=CategoryChartData();data.categories=[f"{y} years" for y in horizons]
     for o in OPTIONS:data.add_series(o,vals[o])
     chart=s.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED,Inches(.75),Inches(2.25),Inches(11.9),Inches(4.30),data).chart
@@ -392,7 +391,7 @@ def ppt_report(x,client,city,micro,budget,deadline,readiness):
     textbox(s,.83,2.00,11.6,.62,title,23,bold=True)
     if len(winners)==1:
         win=st[winners[0]]
-        conclusion=f"Estimated upfront cash: {money(win['upfront'])}. Estimated net present cost: {money(win['npc'])}."
+        conclusion=f"Estimated upfront cash: {money(win['upfront'])}. Estimated net occupancy cost: {money(win['net_cost'])}."
     else:conclusion="Review the budget, timing constraints and comparable quotations before selecting an option."
     textbox(s,.65,3.0,12,.72,conclusion,20)
     textbox(s,.65,4.03,5.9,.43,"What could change the decision",19,bold=True)
